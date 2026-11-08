@@ -1,0 +1,113 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+    padding: 16px;
+    font: 13px/1.45 Inter, system-ui, sans-serif;
+    color: var(--figma-color-text, #111);
+    background: var(--figma-color-bg, #fff);
+  }
+  h1 { margin: 0 0 8px; font-size: 14px; }
+  p { margin: 0 0 12px; }
+  ul {
+    margin: 0 0 12px;
+    padding-left: 18px;
+    max-height: 96px;
+    overflow: auto;
+  }
+  button {
+    width: 100%;
+    height: 36px;
+    border: 0;
+    border-radius: 6px;
+    font-weight: 600;
+    color: #fff;
+    background: #fe7302;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #status { margin: 12px 0 0; word-break: break-word; }
+  .error { color: var(--figma-color-text-danger, #dc2626); }
+</style>
+
+<h1>SUKEY Design Export</h1>
+<p id="summary">Select the screens to export.</p>
+<ul id="names" hidden></ul>
+<button id="export" disabled>Export selection</button>
+<p id="status" role="status"></p>
+
+<script>
+  const summary = document.getElementById("summary")
+  const names = document.getElementById("names")
+  const button = document.getElementById("export")
+  const status = document.getElementById("status")
+  let selectionCount = 0
+  let busy = false
+
+  function setStatus(text, isError) {
+    status.textContent = text
+    status.className = isError ? "error" : ""
+  }
+
+  function refreshButton() {
+    button.disabled = busy || selectionCount === 0
+  }
+
+  function download(result) {
+    const blob = new Blob([JSON.stringify(result)], { type: "application/json" })
+    const link = document.createElement("a")
+    link.href = URL.createObjectURL(blob)
+    link.download = "sukey-figma-export.json"
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+
+    const megabytes = (blob.size / 1024 / 1024).toFixed(1)
+    const warnings = result.warnings.length
+    setStatus(
+      `Saved sukey-figma-export.json (${megabytes} MB, ${result.frames.length} frames` +
+        (warnings ? `, ${warnings} warnings` : "") +
+        ").",
+    )
+  }
+
+  button.onclick = () => {
+    busy = true
+    refreshButton()
+    setStatus("Starting…")
+    parent.postMessage({ pluginMessage: { type: "export" } }, "*")
+  }
+
+  window.onmessage = (event) => {
+    const message = event.data.pluginMessage
+    if (!message) return
+
+    if (message.type === "selection") {
+      selectionCount = message.names.length
+      summary.textContent = selectionCount
+        ? `${selectionCount} selected:`
+        : "Select the screens to export."
+      names.hidden = selectionCount === 0
+      names.replaceChildren(
+        ...message.names.map((name) => {
+          const item = document.createElement("li")
+          item.textContent = name
+          return item
+        }),
+      )
+      refreshButton()
+    } else if (message.type === "progress") {
+      setStatus(message.message)
+    } else if (message.type === "error") {
+      busy = false
+      refreshButton()
+      setStatus(message.message, true)
+    } else if (message.type === "done") {
+      busy = false
+      refreshButton()
+      download(message.result)
+    }
+  }
+</script>

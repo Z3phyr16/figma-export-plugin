@@ -1,0 +1,12 @@
+{
+  "name": "Design Export (FigJam)",
+  "id": "design-export-figjam-local",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figjam"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["none"]
+  }
+}

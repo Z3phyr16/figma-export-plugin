@@ -31,7 +31,7 @@
   .error { color: var(--figma-color-text-danger, #dc2626); }
 </style>
 
-<h1>SUKEY Design Export</h1>
+<h1>Design Export (FigJam)</h1>
 <p id="summary">Select the screens to export.</p>
 <ul id="names" hidden></ul>
 <button id="export" disabled>Export selection</button>
@@ -58,7 +58,7 @@
     const blob = new Blob([JSON.stringify(result)], { type: "application/json" })
     const link = document.createElement("a")
     link.href = URL.createObjectURL(blob)
-    link.download = "sukey-figma-export.json"
+    link.download = "figjam-export.json"
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -67,7 +67,7 @@
     const megabytes = (blob.size / 1024 / 1024).toFixed(1)
     const warnings = result.warnings.length
     setStatus(
-      `Saved sukey-figma-export.json (${megabytes} MB, ${result.frames.length} frames` +
+      `Saved figjam-export.json (${megabytes} MB, ${result.frames.length} frames` +
         (warnings ? `, ${warnings} warnings` : "") +
         ").",
     )

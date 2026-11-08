@@ -1,6 +1,6 @@
 {
-  "name": "SUKEY Design Export",
-  "id": "sukey-design-export-local",
+  "name": "Design Export (Figma)",
+  "id": "design-export-figma-local",
   "api": "1.0.0",
   "main": "code.js",
   "ui": "ui.html",

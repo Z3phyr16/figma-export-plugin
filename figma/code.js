@@ -19,12 +19,22 @@ const FIELDS = [
   "textAlignHorizontal", "textAlignVertical", "textCase", "textDecoration", "textAutoResize",
   // Components
   "variantProperties", "componentProperties",
+  // FigJam: shapes, connectors, stickies, code blocks, tables
+  "shapeType", "authorName", "authorVisible", "isWideWidth",
+  "connectorStart", "connectorEnd", "connectorLineType", "connectorStartStrokeCap", "connectorEndStrokeCap",
+  "code", "codeLanguage", "numRows", "numColumns",
 ];
 
-const SHAPE_TYPES = ["VECTOR", "BOOLEAN_OPERATION", "STAR", "LINE", "ELLIPSE", "POLYGON"];
-const CONTAINER_TYPES = ["FRAME", "GROUP", "COMPONENT", "INSTANCE"];
+const SHAPE_TYPES = ["VECTOR", "BOOLEAN_OPERATION", "STAR", "LINE", "ELLIPSE", "POLYGON", "HIGHLIGHT"];
+const CONTAINER_TYPES = ["FRAME", "GROUP", "COMPONENT", "INSTANCE", "SECTION"];
 const TEXT_SEGMENT_FIELDS = [
   "fontName", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "fills", "textCase", "textDecoration",
+];
+// FigJam stickies, shapes with text, connector labels and table cells keep their text in a
+// `text` sublayer instead of being TEXT nodes
+const TEXT_SUBLAYER_FIELDS = [
+  "characters", "fontName", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
+  "textCase", "textDecoration", "fills",
 ];
 
 // Makes a value JSON-safe. Figma marks properties that differ across a text run with a symbol.
@@ -57,6 +67,7 @@ function createExport() {
   const result = {
     exportedAt: new Date().toISOString(),
     file: figma.root.name,
+    editorType: figma.editorType,
     frames: [],
     images: {},
     svgs: {},
@@ -90,6 +101,44 @@ function createExport() {
     return svgIds.get(svg);
   }
 
+  function readTextSublayer(owner, sublayer) {
+    const data = {};
+    for (const field of TEXT_SUBLAYER_FIELDS) {
+      if (!(field in sublayer)) continue;
+      try {
+        data[field] = clean(sublayer[field]);
+      } catch (error) {
+        warn(owner, `reading text ${field}`, error);
+      }
+    }
+    if (typeof sublayer.getStyledTextSegments === "function") {
+      try {
+        data.textSegments = clean(sublayer.getStyledTextSegments(TEXT_SEGMENT_FIELDS));
+      } catch (error) {
+        warn(owner, "text styles", error);
+      }
+    }
+    return data;
+  }
+
+  function readTable(node) {
+    const rows = [];
+    for (let row = 0; row < node.numRows; row += 1) {
+      const cells = [];
+      for (let column = 0; column < node.numColumns; column += 1) {
+        const cell = node.cellAt(row, column);
+        cells.push({
+          fills: clean(cell.fills),
+          width: cell.width,
+          height: cell.height,
+          text: readTextSublayer(node, cell.text),
+        });
+      }
+      rows.push(cells);
+    }
+    return rows;
+  }
+
   async function readNode(node) {
     const data = { id: node.id, name: node.name, type: node.type };
     for (const field of FIELDS) {
@@ -113,6 +162,18 @@ function createExport() {
         data.textSegments = clean(node.getStyledTextSegments(TEXT_SEGMENT_FIELDS));
       } catch (error) {
         warn(node, "text styles", error);
+      }
+    }
+
+    if (node.type !== "TEXT" && node.text && typeof node.text === "object") {
+      data.text = readTextSublayer(node, node.text);
+    }
+
+    if (node.type === "TABLE") {
+      try {
+        data.cells = readTable(node);
+      } catch (error) {
+        warn(node, "table cells", error);
       }
     }
 
@@ -151,7 +212,22 @@ function createExport() {
     result.frames.push(data);
   }
 
+  // FigJam boards may not support every style or variable call, so a failure here is a
+  // warning rather than a failed export
   async function readDesignTokens() {
+    try {
+      await readStyles();
+    } catch (error) {
+      result.warnings.push(`Reading styles failed: ${error}`);
+    }
+    try {
+      await readVariables();
+    } catch (error) {
+      result.warnings.push(`Reading variables failed: ${error}`);
+    }
+  }
+
+  async function readStyles() {
     const paint = await figma.getLocalPaintStylesAsync();
     const text = await figma.getLocalTextStylesAsync();
     const effect = await figma.getLocalEffectStylesAsync();
@@ -170,7 +246,9 @@ function createExport() {
       ),
       effect: effect.map((s) => clean({ id: s.id, name: s.name, effects: s.effects })),
     };
+  }
 
+  async function readVariables() {
     const collections = await figma.variables.getLocalVariableCollectionsAsync();
     const variables = await figma.variables.getLocalVariablesAsync();
     result.variables = {
@@ -194,6 +272,7 @@ function sendSelection() {
   figma.ui.postMessage({
     type: "selection",
     names: figma.currentPage.selection.map((node) => node.name),
+    editorType: figma.editorType,
   });
 }
 
@@ -206,7 +285,8 @@ figma.ui.onmessage = async (message) => {
 
   const selection = [...figma.currentPage.selection];
   if (selection.length === 0) {
-    figma.ui.postMessage({ type: "error", message: "Select at least one frame first." });
+    const what = figma.editorType === "figjam" ? "item on the board" : "frame";
+    figma.ui.postMessage({ type: "error", message: `Select at least one ${what} first.` });
     return;
   }
 

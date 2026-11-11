@@ -4,12 +4,20 @@
   body {
     margin: 0;
     padding: 16px;
-    font: 13px/1.45 Inter, system-ui, sans-serif;
+    font:
+      13px/1.45 Inter,
+      system-ui,
+      sans-serif;
     color: var(--figma-color-text, #111);
     background: var(--figma-color-bg, #fff);
   }
-  h1 { margin: 0 0 8px; font-size: 14px; }
-  p { margin: 0 0 12px; }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 14px;
+  }
+  p {
+    margin: 0 0 12px;
+  }
   ul {
     margin: 0 0 12px;
     padding-left: 18px;
@@ -26,9 +34,17 @@
     background: #fe7302;
     cursor: pointer;
   }
-  button:disabled { opacity: 0.5; cursor: default; }
-  #status { margin: 12px 0 0; word-break: break-word; }
-  .error { color: var(--figma-color-text-danger, #dc2626); }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  #status {
+    margin: 12px 0 0;
+    word-break: break-word;
+  }
+  .error {
+    color: var(--figma-color-text-danger, #dc2626);
+  }
 </style>
 
 <h1>Design Export (FigJam)</h1>
@@ -38,76 +54,80 @@
 <p id="status" role="status"></p>
 
 <script>
-  const summary = document.getElementById("summary")
-  const names = document.getElementById("names")
-  const button = document.getElementById("export")
-  const status = document.getElementById("status")
-  let selectionCount = 0
-  let busy = false
+  const summary = document.getElementById("summary");
+  const names = document.getElementById("names");
+  const button = document.getElementById("export");
+  const status = document.getElementById("status");
+  let selectionCount = 0;
+  let busy = false;
 
   function setStatus(text, isError) {
-    status.textContent = text
-    status.className = isError ? "error" : ""
+    status.textContent = text;
+    status.className = isError ? "error" : "";
   }
 
   function refreshButton() {
-    button.disabled = busy || selectionCount === 0
+    button.disabled = busy || selectionCount === 0;
   }
 
   function download(result) {
-    const blob = new Blob([JSON.stringify(result)], { type: "application/json" })
-    const link = document.createElement("a")
-    link.href = URL.createObjectURL(blob)
-    link.download = "figjam-export.json"
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+    const blob = new Blob([JSON.stringify(result)], {
+      type: "application/json",
+    });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "figjam-export.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 
-    const megabytes = (blob.size / 1024 / 1024).toFixed(1)
-    const warnings = result.warnings.length
+    const megabytes = (blob.size / 1024 / 1024).toFixed(1);
+    const warnings = result.warnings.length;
     setStatus(
       `Saved figjam-export.json (${megabytes} MB, ${result.frames.length} frames` +
         (warnings ? `, ${warnings} warnings` : "") +
         ").",
-    )
+    );
   }
 
   button.onclick = () => {
-    busy = true
-    refreshButton()
-    setStatus("Starting…")
-    parent.postMessage({ pluginMessage: { type: "export" } }, "*")
-  }
+    busy = true;
+    refreshButton();
+    setStatus("Starting…");
+    parent.postMessage({ pluginMessage: { type: "export" } }, "*");
+  };
 
   window.onmessage = (event) => {
-    const message = event.data.pluginMessage
-    if (!message) return
+    const message = event.data.pluginMessage;
+    if (!message) return;
 
     if (message.type === "selection") {
-      selectionCount = message.names.length
+      selectionCount = message.names.length;
       summary.textContent = selectionCount
         ? `${selectionCount} selected:`
-        : "Select the screens to export."
-      names.hidden = selectionCount === 0
+        : message.editorType === "figjam"
+          ? "Select the board items to export."
+          : "Select the screens to export.";
+      names.hidden = selectionCount === 0;
       names.replaceChildren(
         ...message.names.map((name) => {
-          const item = document.createElement("li")
-          item.textContent = name
-          return item
+          const item = document.createElement("li");
+          item.textContent = name;
+          return item;
         }),
-      )
-      refreshButton()
+      );
+      refreshButton();
     } else if (message.type === "progress") {
-      setStatus(message.message)
+      setStatus(message.message);
     } else if (message.type === "error") {
-      busy = false
-      refreshButton()
-      setStatus(message.message, true)
+      busy = false;
+      refreshButton();
+      setStatus(message.message, true);
     } else if (message.type === "done") {
-      busy = false
-      refreshButton()
-      download(message.result)
+      busy = false;
+      refreshButton();
+      download(message.result);
     }
-  }
+  };
 </script>

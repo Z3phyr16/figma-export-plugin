@@ -19,6 +19,10 @@ const FIELDS = [
   "textAlignHorizontal", "textAlignVertical", "textCase", "textDecoration", "textAutoResize",
   // Components
   "variantProperties", "componentProperties",
+  // FigJam
+  "shapeType", "connectorStart", "connectorEnd", "connectorLineType",
+  "connectorStartStrokeCap", "connectorEndStrokeCap", "code", "codeLanguage",
+  "authorName", "authorVisible", "isWideWidth", "numRows", "numColumns",
 ];
 
 const SHAPE_TYPES = ["VECTOR", "BOOLEAN_OPERATION", "STAR", "LINE", "ELLIPSE", "POLYGON"];
@@ -116,6 +120,31 @@ function createExport() {
       }
     }
 
+    // Stickies, shapes with text and connectors keep their label in a text sublayer
+    if (node.type !== "TEXT" && node.text && typeof node.text === "object") {
+      try {
+        data.text = readTextSublayer(node.text);
+      } catch (error) {
+        warn(node, "label text", error);
+      }
+    }
+
+    if (node.type === "TABLE") {
+      try {
+        data.cells = [];
+        for (let row = 0; row < node.numRows; row += 1) {
+          const cells = [];
+          for (let column = 0; column < node.numColumns; column += 1) {
+            const cell = node.cellAt(row, column);
+            cells.push(clean({ fills: cell.fills, text: readTextSublayer(cell.text) }));
+          }
+          data.cells.push(cells);
+        }
+      } catch (error) {
+        warn(node, "table cells", error);
+      }
+    }
+
     if (node.type === "INSTANCE") {
       try {
         const main = await node.getMainComponentAsync();
@@ -151,7 +180,25 @@ function createExport() {
     result.frames.push(data);
   }
 
+  function readTextSublayer(text) {
+    return clean({
+      characters: text.characters,
+      fontName: text.fontName,
+      fontSize: text.fontSize,
+      textSegments: text.getStyledTextSegments(TEXT_SEGMENT_FIELDS),
+    });
+  }
+
+  // FigJam files usually have no local styles or variables, so a failure here is only a warning
   async function readDesignTokens() {
+    try {
+      await readStylesAndVariables();
+    } catch (error) {
+      result.warnings.push(`Styles and variables: ${error}`);
+    }
+  }
+
+  async function readStylesAndVariables() {
     const paint = await figma.getLocalPaintStylesAsync();
     const text = await figma.getLocalTextStylesAsync();
     const effect = await figma.getLocalEffectStylesAsync();
@@ -206,7 +253,7 @@ figma.ui.onmessage = async (message) => {
 
   const selection = [...figma.currentPage.selection];
   if (selection.length === 0) {
-    figma.ui.postMessage({ type: "error", message: "Select at least one frame first." });
+    figma.ui.postMessage({ type: "error", message: "Select at least one section, frame or object first." });
     return;
   }
 

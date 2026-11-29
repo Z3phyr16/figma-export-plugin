@@ -54,22 +54,80 @@
     button.disabled = busy || selectionCount === 0
   }
 
-  function download(result) {
-    const blob = new Blob([JSON.stringify(result)], { type: "application/json" })
+  const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
+    let crc = index
+    for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1
+    return crc >>> 0
+  })
+
+  function crc32(bytes) {
+    let crc = 0xffffffff
+    for (let i = 0; i < bytes.length; i += 1) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8)
+    return (crc ^ 0xffffffff) >>> 0
+  }
+
+  // A ZIP header from a list of [byte length, value] pairs, written little-endian
+  function zipRecord(fields) {
+    const record = new Uint8Array(fields.reduce((total, field) => total + field[0], 0))
+    const view = new DataView(record.buffer)
+    let offset = 0
+    for (const [length, value] of fields) {
+      if (length === 2) view.setUint16(offset, value, true)
+      else view.setUint32(offset, value, true)
+      offset += length
+    }
+    return record
+  }
+
+  // Builds an uncompressed ZIP from [{ path, content }], where content is text or bytes
+  function createZip(files) {
+    if (files.length > 0xffff) throw new Error("Too many files for one ZIP. Select fewer frames.")
+    const encoder = new TextEncoder()
+    const parts = []
+    const directory = []
+    let offset = 0
+    let directorySize = 0
+
+    for (const file of files) {
+      const name = encoder.encode(file.path)
+      const data = typeof file.content === "string" ? encoder.encode(file.content) : file.content
+      // Version 2.0, UTF-8 names, no compression, dated 1980-01-01, then checksum and sizes
+      const common = [
+        [2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21],
+        [4, crc32(data)], [4, data.length], [4, data.length], [2, name.length], [2, 0],
+      ]
+      const local = zipRecord([[4, 0x04034b50], ...common])
+      const central = zipRecord([
+        [4, 0x02014b50], [2, 20], ...common, [2, 0], [2, 0], [2, 0], [4, 0], [4, offset],
+      ])
+      parts.push(local, name, data)
+      directory.push(central, name)
+      offset += local.length + name.length + data.length
+      directorySize += central.length + name.length
+    }
+
+    const end = zipRecord([
+      [4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length],
+      [4, directorySize], [4, offset], [2, 0],
+    ])
+    return new Blob([...parts, ...directory, end], { type: "application/zip" })
+  }
+
+  function download({ files, frameCount, warningCount }) {
+    const blob = createZip(files)
     const link = document.createElement("a")
     link.href = URL.createObjectURL(blob)
-    link.download = "figma-export.json"
+    link.download = "figma-export.zip"
     document.body.appendChild(link)
     link.click()
     link.remove()
     setTimeout(() => URL.revokeObjectURL(link.href), 10000)
 
     const megabytes = (blob.size / 1024 / 1024).toFixed(1)
-    const warnings = result.warnings.length
     setStatus(
-      `Saved figma-export.json (${megabytes} MB, ${result.frames.length} frames` +
-        (warnings ? `, ${warnings} warnings` : "") +
-        ").",
+      `Saved figma-export.zip (${megabytes} MB, ${frameCount} frames` +
+        (warningCount ? `, ${warningCount} warnings` : "") +
+        "). Unzip it and point Claude to index.json.",
     )
   }
 
@@ -107,7 +165,7 @@
     } else if (message.type === "done") {
       busy = false
       refreshButton()
-      download(message.result)
+      download(message)
     }
   }
 </script>
